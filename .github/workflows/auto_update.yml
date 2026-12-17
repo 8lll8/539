@@ -1,0 +1,25 @@
+name: Auto Update 539
+
+on:
+  # 台灣時間 20:35（UTC+8 減 8 小時 = UTC 12:35），週一到週六執行
+  schedule:
+    - cron: '35 12 * * 1-6'
+  # 允許在 GitHub 網頁手動點 Run workflow 測試
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run update.js
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: node update.js
