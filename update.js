@@ -1,6 +1,7 @@
-// update.js - Node.js 18+ (正式寫入版：四個 lotto.js 同步 + 僅更新 nextDate)
+// update.js - Node.js 18+ (四個 lotto.js 同步 + 抓 pilio Tday 更新 nextDate)
 
 const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
+const PILIO_URL = 'https://www.pilio.idv.tw/lto539/list.asp';
 const GH_TOKEN = process.env.GH_TOKEN;
 const DRY_RUN = false;
 
@@ -28,27 +29,46 @@ function getTodayTaipei() {
   return `${y}-${m}-${d}`;
 }
 
-function nextDayYMD(ymd) {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + 1));
-  return dt.toISOString().slice(0, 10);
+async function fetchWithRetry(url, options = {}, retries = 3, delayMs = 1500) {
+  let lastErr;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const res = await fetch(url, {
+        cache: 'no-store',
+        ...options,
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
+          ...(options.headers || {}),
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (i < retries - 1) {
+        await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function getNextDate() {
+  const res = await fetchWithRetry(PILIO_URL);
+  const pilioText = await res.text();
+  const m = pilioText.match(/Tday\s*=\s*new\s+Date\(["'](\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (!m) return '';
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
 
 async function fetchLatest539() {
-  const res = await fetch(TARGET_URL, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0',
-      'Cache-Control': 'no-cache',
-      'Pragma': 'no-cache',
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`HTTP 錯誤: ${res.status}`);
-  }
-
+  const res = await fetchWithRetry(TARGET_URL);
   const buffer = await res.arrayBuffer();
-  const html = new TextDecoder('big5').decode(buffer).replace(/●/g, '');
+  const html = new TextDecoder('big5').decode(buffer);
 
   const rowRegex =
     /<tr[^>]*>\s*<td[^>]*>\s*(\d{6})\s*<\/td>\s*<td[^>]*>\s*(\d{4}-\d{2}-\d{2})\s*<\/td>\s*<td[^>]*>\s*(\d{1,2})\s*<\/td>\s*<td[^>]*>\s*(\d{1,2})\s*<\/td>\s*<td[^>]*>\s*(\d{1,2})\s*<\/td>\s*<td[^>]*>\s*(\d{1,2})\s*<\/td>\s*<td[^>]*>\s*(\d{1,2})\s*<\/td>/i;
@@ -74,16 +94,12 @@ async function fetchLatest539() {
 async function getGitHubFile(target) {
   const token = target.token || GH_TOKEN;
   const url = `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${target.path}`;
-  const res = await fetch(url, {
+  const res = await fetchWithRetry(url, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
     },
   });
-
-  if (!res.ok) {
-    throw new Error(`讀取失敗 (${target.owner}/${target.repo}/${target.path}): ${res.status}`);
-  }
 
   const data = await res.json();
   return {
@@ -95,7 +111,7 @@ async function getGitHubFile(target) {
 async function updateGitHubFile(target, sha, newContent, date) {
   const token = target.token || GH_TOKEN;
   const url = `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${target.path}`;
-  const res = await fetch(url, {
+  const res = await fetchWithRetry(url, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -109,19 +125,15 @@ async function updateGitHubFile(target, sha, newContent, date) {
     }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`寫入失敗 (${target.owner}/${target.repo}/${target.path}): ${res.status} ${errText}`);
-  }
+  return res.json();
 }
 
-function buildUpdatedLotto(oldContent, record) {
+function buildUpdatedLotto(oldContent, record, nextDate) {
   const lottoBlockMatch = oldContent.match(/var\s+lotto\s*=\s*\[([\s\S]*)/);
   if (!lottoBlockMatch) {
     throw new Error('找不到 var lotto=[');
   }
 
-  // 只比對陣列內的開獎日期，避免被頂部 var nextDate 誤判
   const entryRegex = new RegExp(`\\[\\s*['"]${record.date}['"]\\s*,`);
   if (entryRegex.test(lottoBlockMatch[1])) {
     return { status: 'exists', content: null };
@@ -129,7 +141,6 @@ function buildUpdatedLotto(oldContent, record) {
 
   let updated = oldContent;
 
-  const nextDate = nextDayYMD(record.date);
   if (/var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/.test(updated)) {
     updated = updated.replace(
       /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
@@ -151,10 +162,10 @@ function buildUpdatedLotto(oldContent, record) {
   return { status: 'ready', content: updated, nextDate };
 }
 
-async function syncOneTarget(target, latest) {
+async function syncOneTarget(target, latest, nextDate) {
   const label = `${target.owner}/${target.repo}/${target.path}`;
   const file = await getGitHubFile(target);
-  const built = buildUpdatedLotto(file.content, latest);
+  const built = buildUpdatedLotto(file.content, latest, nextDate);
 
   if (built.status === 'exists') {
     return `${label}: 已存在 ${latest.date}，略過`;
@@ -165,7 +176,7 @@ async function syncOneTarget(target, latest) {
   }
 
   await updateGitHubFile(target, file.sha, built.content, latest.date);
-  return `${label}: 已更新 ${latest.date}`;
+  return `${label}: 已更新 ${latest.date} (nextDate -> ${built.nextDate})`;
 }
 
 async function main() {
@@ -175,14 +186,25 @@ async function main() {
 
   const today = getTodayTaipei();
   const latest = await fetchLatest539();
-  console.log(`模式: ${DRY_RUN ? 'DRY_RUN (只讀不寫)' : 'LIVE (會寫入)'} | 抓到: ${latest.date}`, latest.balls);
+  const nextDate = await getNextDate();
+
+  console.log('nextDate =', JSON.stringify(nextDate));
+  if (!nextDate) {
+    throw new Error('抓不到 pilio Tday，先停止寫入避免蓋壞 nextDate');
+  }
+
+  console.log(
+    `模式: ${DRY_RUN ? 'DRY_RUN (只讀不寫)' : 'LIVE (會寫入)'} | 抓到: ${latest.date}`,
+    latest.balls,
+    `| nextDate: ${nextDate}`
+  );
 
   if (latest.date !== today) {
     throw new Error(`來源尚未更新到今日: ${latest.date}`);
   }
 
   const results = await Promise.allSettled(
-    TARGETS.map((t) => syncOneTarget(t, latest))
+    TARGETS.map((t) => syncOneTarget(t, latest, nextDate))
   );
 
   let failed = 0;
