@@ -1,8 +1,8 @@
-// update.js - Node.js 18+ (測試版：預設 DRY_RUN = true，不會寫入 GitHub)
+// update.js - Node.js 18+ (正式寫入版：四個 lotto.js 同步)
 
 const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const GH_TOKEN = process.env.GH_TOKEN;
-const DRY_RUN = process.env.DRY_RUN === 'false' ? false : true; // 預設只測不寫
+const DRY_RUN = false;
 
 const TARGETS = [
   { owner: '88l88', repo: '888', path: 'lotto.js', token: GH_TOKEN },
