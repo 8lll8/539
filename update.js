@@ -4,9 +4,9 @@ const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const GH_TOKEN = process.env.GH_TOKEN;
 
 const MIRRORS = [
-  { owner: '88l88', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_88L88 },
-  { owner: '88ll88', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_88LL88 },
-  { owner: '8lll8', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_8LLL8 },
+  { owner: '88l88', repo: '888', path: 'ddd.js', token: GH_TOKEN },
+  { owner: '88ll88', repo: '888', path: 'ddd.js', token: GH_TOKEN },
+  { owner: '8lll8', repo: '888', path: 'ddd.js', token: GH_TOKEN },
 ];
 
 function pad2(n) {
