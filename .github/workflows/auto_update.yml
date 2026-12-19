@@ -42,7 +42,4 @@ jobs:
         if: steps.window.outputs.run == '1' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          GH_TOKEN_88L88: ${{ secrets.GH_TOKEN_88L88 }}
-          GH_TOKEN_88LL88: ${{ secrets.GH_TOKEN_88LL88 }}
-          GH_TOKEN_8LLL8: ${{ secrets.GH_TOKEN_8LLL8 }}
         run: node update.js
