@@ -4,9 +4,9 @@ const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const GH_TOKEN = process.env.GH_TOKEN;
 
 const MIRRORS = [
-  { owner: '88l88', repo: '888', path: 'ddd.js' },
-  { owner: '88ll88', repo: '888', path: 'ddd.js' },
-  { owner: '8lll8', repo: '888', path: 'ddd.js' },
+  { owner: '88l88', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_88L88 },
+  { owner: '88ll88', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_88LL88 },
+  { owner: '8lll8', repo: '888', path: 'ddd.js', token: process.env.GH_TOKEN_8LLL8 },
 ];
 
 function pad2(n) {
@@ -70,10 +70,11 @@ async function fetchLatest539() {
 }
 
 async function getGitHubFile(target) {
+  const token = target.token || GH_TOKEN;
   const url = `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${target.path}`;
   const res = await fetch(url, {
     headers: {
-      Authorization: `Bearer ${GH_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
     },
   });
@@ -90,11 +91,12 @@ async function getGitHubFile(target) {
 }
 
 async function updateGitHubFile(target, sha, newContent, date) {
+  const token = target.token || GH_TOKEN;
   const url = `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${target.path}`;
   const res = await fetch(url, {
     method: 'PUT',
     headers: {
-      Authorization: `Bearer ${GH_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json',
     },
@@ -160,7 +162,7 @@ async function syncOneMirror(target, latest, today) {
 }
 
 async function main() {
-  if (!GH_TOKEN) {
+  if (!GH_TOKEN && !MIRRORS.some((m) => m.token)) {
     throw new Error('缺少 GH_TOKEN');
   }
 
