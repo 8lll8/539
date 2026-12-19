@@ -1,4 +1,4 @@
-// update.js - Node.js 18+ (正式寫入版：四個 lotto.js 同步 + 精準防重複 + 期次同步)
+// update.js - Node.js 18+ (正式寫入版：四個 lotto.js 同步 + 僅更新 nextDate)
 
 const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const GH_TOKEN = process.env.GH_TOKEN;
@@ -58,7 +58,6 @@ async function fetchLatest539() {
     throw new Error('找不到開獎資料列');
   }
 
-  const drawNo = match[1];
   const date = match[2];
   const nums = [match[3], match[4], match[5], match[6], match[7]].map(Number);
 
@@ -67,7 +66,6 @@ async function fetchLatest539() {
   }
 
   return {
-    drawNo,
     date,
     balls: nums.map(pad2),
   };
@@ -123,31 +121,13 @@ function buildUpdatedLotto(oldContent, record) {
     throw new Error('找不到 var lotto=[');
   }
 
-  // 只比對陣列內的開獎紀錄，避免被第 1 行的 var nextDate 誤判
+  // 只比對陣列內的開獎日期，避免被頂部 var nextDate 誤判
   const entryRegex = new RegExp(`\\[\\s*['"]${record.date}['"]\\s*,`);
   if (entryRegex.test(lottoBlockMatch[1])) {
     return { status: 'exists', content: null };
   }
 
   let updated = oldContent;
-
-  const idxMatch = updated.match(/var\s+nextIndex\s*=\s*(\d+)\s*;/);
-  if (idxMatch) {
-    updated = updated.replace(
-      /var\s+nextIndex\s*=\s*(\d+)\s*;/,
-      `var nextIndex = ${Number(idxMatch[1]) + 1};`
-    );
-  }
-
-  // 若檔案有期次變數，順便 +1
-  for (const varName of ['nextDraw', 'drawNo', 'period']) {
-    const re = new RegExp(`(var\\s+${varName}\\s*=\\s*['"]?)(\\d+)(['"]?\\s*;)`);
-    const m = updated.match(re);
-    if (m) {
-      const nextVal = String(Number(m[2]) + 1).padStart(m[2].length, '0');
-      updated = updated.replace(re, `${m[1]}${nextVal}${m[3]}`);
-    }
-  }
 
   const nextDate = nextDayYMD(record.date);
   if (/var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/.test(updated)) {
@@ -185,7 +165,7 @@ async function syncOneTarget(target, latest) {
   }
 
   await updateGitHubFile(target, file.sha, built.content, latest.date);
-  return `${label}: 已更新 ${latest.date} (期次 ${latest.drawNo})`;
+  return `${label}: 已更新 ${latest.date}`;
 }
 
 async function main() {
@@ -195,10 +175,7 @@ async function main() {
 
   const today = getTodayTaipei();
   const latest = await fetchLatest539();
-  console.log(
-    `模式: ${DRY_RUN ? 'DRY_RUN (只讀不寫)' : 'LIVE (會寫入)'} | 抓到: ${latest.date} (期次 ${latest.drawNo})`,
-    latest.balls
-  );
+  console.log(`模式: ${DRY_RUN ? 'DRY_RUN (只讀不寫)' : 'LIVE (會寫入)'} | 抓到: ${latest.date}`, latest.balls);
 
   if (latest.date !== today) {
     throw new Error(`來源尚未更新到今日: ${latest.date}`);
