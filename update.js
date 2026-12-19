@@ -1,12 +1,13 @@
-// update.js - Node.js 18+
+// update.js - Node.js 18+ (測試版：預設 DRY_RUN = true，不會寫入 GitHub)
 
 const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const GH_TOKEN = process.env.GH_TOKEN;
+const DRY_RUN = process.env.DRY_RUN === 'false' ? false : true; // 預設只測不寫
 
-const MIRRORS = [
-  { owner: '88l88', repo: '888', path: 'ddd.js', token: GH_TOKEN },
-  { owner: '88ll88', repo: '888', path: 'ddd.js', token: GH_TOKEN },
-  { owner: '8lll8', repo: '888', path: 'ddd.js', token: GH_TOKEN },
+const TARGETS = [
+  { owner: '88l88', repo: '888', path: 'lotto.js', token: GH_TOKEN },
+  { owner: '8lll8', repo: '888', path: 'lotto.js', token: GH_TOKEN },
+  { owner: '8lll8', repo: '539', path: 'lotto.js', token: GH_TOKEN },
 ];
 
 function pad2(n) {
@@ -80,7 +81,7 @@ async function getGitHubFile(target) {
   });
 
   if (!res.ok) {
-    throw new Error(`讀取失敗 (${target.owner}/${target.repo}): ${res.status}`);
+    throw new Error(`讀取失敗 (${target.owner}/${target.repo}/${target.path}): ${res.status}`);
   }
 
   const data = await res.json();
@@ -109,25 +110,31 @@ async function updateGitHubFile(target, sha, newContent, date) {
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`寫入失敗 (${target.owner}/${target.repo}): ${res.status} ${errText}`);
+    throw new Error(`寫入失敗 (${target.owner}/${target.repo}/${target.path}): ${res.status} ${errText}`);
   }
 }
 
-function prependToDdd(oldContent, record) {
+function buildUpdatedLotto(oldContent, record) {
   if (oldContent.includes(`'${record.date}'`)) {
-    return null;
+    return { status: 'exists', content: null };
   }
 
-  const ballsStr = record.balls.map((b) => `'${b}'`).join(',');
-  const newLine = `['${record.date}',[${ballsStr}]],`;
-
-  const match = oldContent.match(/var\s+ddd\s*=\s*\[/);
+  const match = oldContent.match(/var\s+lotto\s*=\s*\[/);
   if (!match) {
-    throw new Error('找不到 var ddd=[');
+    throw new Error('找不到 var lotto=[');
+  }
+
+  let updated = oldContent;
+
+  const idxMatch = updated.match(/var\s+nextIndex\s*=\s*(\d+)\s*;/);
+  if (idxMatch) {
+    updated = updated.replace(
+      /var\s+nextIndex\s*=\s*(\d+)\s*;/,
+      `var nextIndex = ${Number(idxMatch[1]) + 1};`
+    );
   }
 
   const nextDate = nextDayYMD(record.date);
-  let updated = oldContent;
   if (/var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/.test(updated)) {
     updated = updated.replace(
       /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
@@ -135,56 +142,52 @@ function prependToDdd(oldContent, record) {
     );
   }
 
-  const insertPos = match.index + match[0].length;
-  return (
-    updated.slice(0, insertPos) +
+  const ballsStr = record.balls.map((b) => `'${b}'`).join(',');
+  const newLine = `['${record.date}',[${ballsStr}]],`;
+  const m2 = updated.match(/var\s+lotto\s*=\s*\[/);
+  const pos = m2.index + m2[0].length;
+
+  updated =
+    updated.slice(0, pos) +
     '\n' +
     newLine +
-    updated.slice(insertPos).replace(/^\r?\n/, '')
-  );
+    updated.slice(pos).replace(/^\r?\n/, '');
+
+  return { status: 'ready', content: updated, nextDate };
 }
 
-async function syncOneMirror(target, latest, today) {
+async function syncOneTarget(target, latest) {
+  const label = `${target.owner}/${target.repo}/${target.path}`;
   const file = await getGitHubFile(target);
-  const nextDateMatch = file.content.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]\s*;/);
+  const built = buildUpdatedLotto(file.content, latest);
 
-  if (nextDateMatch && nextDateMatch[1] !== today) {
-    return `${target.owner}/${target.repo}/${target.path}: 略過 (nextDate=${nextDateMatch[1]})`;
+  if (built.status === 'exists') {
+    return `${label}: 已存在 ${latest.date}，略過`;
   }
 
-  const updated = prependToDdd(file.content, latest);
-  if (!updated) {
-    return `${target.owner}/${target.repo}/${target.path}: 已存在 ${latest.date}，略過`;
+  if (DRY_RUN) {
+    return `${label}: [DRY_RUN] 可寫入 ${latest.date} (nextDate -> ${built.nextDate})`;
   }
 
-  await updateGitHubFile(target, file.sha, updated, latest.date);
-  return `${target.owner}/${target.repo}/${target.path}: 已更新 ${latest.date}`;
+  await updateGitHubFile(target, file.sha, built.content, latest.date);
+  return `${label}: 已更新 ${latest.date}`;
 }
 
 async function main() {
-  if (!GH_TOKEN && !MIRRORS.some((m) => m.token)) {
+  if (!GH_TOKEN) {
     throw new Error('缺少 GH_TOKEN');
   }
 
   const today = getTodayTaipei();
-
-  // 先用最後一個鏡像（8lll8/888/ddd.js）做日期守門
-  const primaryFile = await getGitHubFile(MIRRORS[MIRRORS.length - 1]);
-  const primaryNextDate = primaryFile.content.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]\s*;/);
-  if (primaryNextDate && primaryNextDate[1] !== today) {
-    console.log(`Today (${today}) !== nextDate (${primaryNextDate[1]}) 離開。`);
-    return;
-  }
-
   const latest = await fetchLatest539();
-  console.log('抓到:', latest.date, latest.balls);
+  console.log(`模式: ${DRY_RUN ? 'DRY_RUN (只讀不寫)' : 'LIVE (會寫入)'} | 抓到: ${latest.date}`, latest.balls);
 
   if (latest.date !== today) {
     throw new Error(`來源尚未更新到今日: ${latest.date}`);
   }
 
   const results = await Promise.allSettled(
-    MIRRORS.map((m) => syncOneMirror(m, latest, today))
+    TARGETS.map((t) => syncOneTarget(t, latest))
   );
 
   let failed = 0;
