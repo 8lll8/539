@@ -6,6 +6,7 @@ const DRY_RUN = process.env.DRY_RUN === 'false' ? false : true; // 預設只測�
 
 const TARGETS = [
   { owner: '88l88', repo: '888', path: 'lotto.js', token: GH_TOKEN },
+  { owner: '88ll88', repo: '888', path: 'lotto.js', token: GH_TOKEN },
   { owner: '8lll8', repo: '888', path: 'lotto.js', token: GH_TOKEN },
   { owner: '8lll8', repo: '539', path: 'lotto.js', token: GH_TOKEN },
 ];
