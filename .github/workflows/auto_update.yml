@@ -3,8 +3,8 @@ name: Auto Update 539
 on:
   schedule:
     # 台灣 20:35~23:55（UTC 12:35~15:55），週一到週六每 5 分鐘觸發；下方依時段節流
-    - cron: '35-59/5 12 * * 1-6'
-    - cron: '*/5 13-15 * * 1-6'
+    - cron: '35-59/5 12 * * *'
+    - cron: '*/5 13-15 * * *'
   # 允許在 GitHub 網頁手動點 Run workflow 測試
   workflow_dispatch:
 
