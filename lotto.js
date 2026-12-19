@@ -1,4 +1,4 @@
-var nextDate = '2026-12-18';
+var nextDate = '2026-12-19';
 var nextIndex = 115305;
 var lotto = [
 ['2026-12-17',['29','17','08','06','33']],
