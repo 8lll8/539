@@ -13,7 +13,7 @@ function getTodayTaipei() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
 }
 
-async function getNextDate() {
+async function getNday() {
   const res = await fetch(PILIO_URL, { headers: { 'User-Agent': 'Mozilla/5.0' } });
   const text = await res.text();
   const m = text.match(/Tday\s*=\s*new\s+Date\(["'](\d{4})\/(\d{1,2})\/(\d{1,2})/);
@@ -30,7 +30,7 @@ async function fetchLatest539() {
   return { date: m[1], balls };
 }
 
-function updateContent(oldContent, latest, nextDate, hasNday) {
+function updateContent(oldContent, latest, nday, hasNday) {
   if (new RegExp(`\\[\\s*['"]${latest.date}['"]\\s*,`).test(oldContent)) {
     return null;
   }
@@ -38,9 +38,9 @@ function updateContent(oldContent, latest, nextDate, hasNday) {
   if (!m) throw new Error('找不到 var lotto = [');
   const newRow = `['${latest.date}',[${latest.balls.map((b) => `'${b}'`).join(',')}]],`;
   const pos = m.index + m[0].length;
-  let updated = oldContent.slice(0, pos) + '\n' + newRow + oldContent.slice(pos).replace(/^\r?\n/, '');
-  if (hasNday && nextDate && /var\s+Nday\s*=\s*['"][^'"]*['"]/.test(updated)) {
-    updated = updated.replace(/(var\s+Nday\s*=\s*)['"][^'"]*['"]/, `$1'${nextDate}'`);
+  let updated = oldContent.slice(0, pos) + '\n' + newRow + '\n' + oldContent.slice(pos).replace(/^\r?\n/, '');
+  if (hasNday && nday && /var\s+Nday\s*=\s*['"][^'"]*['"]/.test(updated)) {
+    updated = updated.replace(/(var\s+Nday\s*=\s*)['"][^'"]*['"]/, `$1'${nday}'`);
   }
   return updated;
 }
@@ -80,23 +80,8 @@ async function main() {
     return;
   }
 
-  const nday = await getNextDate();
+  const nday = await getNday();
   const results = await Promise.all(TARGETS.map((t) => syncTarget(t, latest, nday)));
-  console.log(results.join('\n'));
-}
-
-async function main() {
-  if (!GH_TOKEN) throw new Error('缺少 GH_TOKEN');
-  const today = getTodayTaipei();
-  const latest = await fetchLatest539();
-
-  if (!latest || latest.date !== today) {
-    console.log(`還沒開出 ${today}，等下次排程繼續找`);
-    return;
-  }
-
-  const nextDate = await getNextDate();
-  const results = await Promise.all(TARGETS.map((t) => syncTarget(t, latest, nextDate)));
   console.log(results.join('\n'));
 }
 
