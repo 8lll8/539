@@ -45,14 +45,14 @@ function updateContent(oldContent, latest, nextDate, hasNday) {
   return updated;
 }
 
-async function syncTarget(target, latest, nextDate) {
+async function syncTarget(target, latest, nday) {
   const url = `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${target.path}`;
   const getRes = await fetch(url, {
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json' },
   });
   const data = await getRes.json();
   const oldContent = Buffer.from(data.content, 'base64').toString('utf8');
-  const newContent = updateContent(oldContent, latest, nextDate, target.hasNday);
+  const newContent = updateContent(oldContent, latest, nday, target.hasNday);
   if (!newContent) return `${target.owner}/${target.repo}: 已有 ${latest.date}，跳過`;
   await fetch(url, {
     method: 'PUT',
@@ -68,6 +68,21 @@ async function syncTarget(target, latest, nextDate) {
     }),
   });
   return `${target.owner}/${target.repo}: 已更新 ${latest.date}`;
+}
+
+async function main() {
+  if (!GH_TOKEN) throw new Error('缺少 GH_TOKEN');
+  const today = getTodayTaipei();
+  const latest = await fetchLatest539();
+
+  if (!latest || latest.date !== today) {
+    console.log(`還沒開出 ${today}，等下次排程繼續找`);
+    return;
+  }
+
+  const nday = await getNextDate();
+  const results = await Promise.all(TARGETS.map((t) => syncTarget(t, latest, nday)));
+  console.log(results.join('\n'));
 }
 
 async function main() {
