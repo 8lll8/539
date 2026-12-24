@@ -64,10 +64,13 @@ async function syncTarget(target, latest, nday) {
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json' },
   });
   const data = await getRes.json();
+  if (!getRes.ok || !data.content) {
+    throw new Error(`${target.owner}/${target.repo} 讀取失敗 (HTTP ${getRes.status}): ${data.message || '無 content'}`);
+  }
   const oldContent = Buffer.from(data.content, 'base64').toString('utf8');
   const newContent = updateContent(oldContent, latest, nday, target.hasNday);
   if (!newContent) return `${target.owner}/${target.repo}: 無需更新，跳過`;
-  await fetch(url, {
+  const putRes = await fetch(url, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${GH_TOKEN}`,
@@ -80,9 +83,12 @@ async function syncTarget(target, latest, nday) {
       sha: data.sha,
     }),
   });
+  if (!putRes.ok) {
+    const errBody = await putRes.json().catch(() => ({}));
+    throw new Error(`${target.owner}/${target.repo} 寫入失敗 (HTTP ${putRes.status}): ${errBody.message || ''}`);
+  }
   return `${target.owner}/${target.repo}: 已更新`;
 }
-
 async function main() {
   if (!GH_TOKEN) throw new Error('缺少 GH_TOKEN');
   const today = getTodayTaipei();
