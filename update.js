@@ -1,3 +1,11 @@
+// 目前更新8lll8/539/lotto
+// Nday = 下期開獎日期; PILIO_URL = 'https://www.pilio.idv.tw/lto539/list.asp';
+// balls = 落球×5; TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
+// 同步更新：
+// 88l88/888/lotto
+// 88ll88/888/lotto
+// 8lll8/888/lotto
+
 const TARGET_URL = 'https://lotto.arclink.com.tw/Lottonocheck_m.do?type=9';
 const PILIO_URL = 'https://www.pilio.idv.tw/lto539/list.asp';
 const GH_TOKEN = process.env.GH_TOKEN;
