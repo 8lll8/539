@@ -31,18 +31,31 @@ async function fetchLatest539() {
 }
 
 function updateContent(oldContent, latest, nday, hasNday) {
-  if (new RegExp(`\\[\\s*['"]${latest.date}['"]\\s*,`).test(oldContent)) {
-    return null;
+  let updated = oldContent;
+  let changed = false;
+
+  const hasLatest = latest && new RegExp(`\\[\\s*['"]${latest.date}['"]\\s*,`).test(updated);
+  if (latest && !hasLatest) {
+    const m = updated.match(/var\s+lotto\s*=\s*\[/);
+    if (!m) throw new Error('找不到 var lotto = [');
+    const newRow = `['${latest.date}',[${latest.balls.map((b) => `'${b}'`).join(',')}]],`;
+    const pos = m.index + m[0].length;
+    updated = updated.slice(0, pos) + '\n' + newRow + '\n' + updated.slice(pos).replace(/^\r?\n/, '');
+    changed = true;
   }
-  const m = oldContent.match(/var\s+lotto\s*=\s*\[/);
-  if (!m) throw new Error('找不到 var lotto = [');
-  const newRow = `['${latest.date}',[${latest.balls.map((b) => `'${b}'`).join(',')}]],`;
-  const pos = m.index + m[0].length;
-  let updated = oldContent.slice(0, pos) + '\n' + newRow + '\n' + oldContent.slice(pos).replace(/^\r?\n/, '');
-  if (hasNday && nday && /var\s+Nday\s*=\s*['"][^'"]*['"]/.test(updated)) {
-    updated = updated.replace(/(var\s+Nday\s*=\s*)['"][^'"]*['"]/, `$1'${nday}'`);
+
+  if (hasNday && nday) {
+    const ndayRe = /(var\s+Nday\s*=\s*)['"][^'"]*['"]/;
+    if (ndayRe.test(updated)) {
+      const next = updated.replace(ndayRe, `$1'${nday}'`);
+      if (next !== updated) {
+        updated = next;
+        changed = true;
+      }
+    }
   }
-  return updated;
+
+  return changed ? updated : null;
 }
 
 async function syncTarget(target, latest, nday) {
@@ -53,7 +66,7 @@ async function syncTarget(target, latest, nday) {
   const data = await getRes.json();
   const oldContent = Buffer.from(data.content, 'base64').toString('utf8');
   const newContent = updateContent(oldContent, latest, nday, target.hasNday);
-  if (!newContent) return `${target.owner}/${target.repo}: 已有 ${latest.date}，跳過`;
+  if (!newContent) return `${target.owner}/${target.repo}: 無需更新，跳過`;
   await fetch(url, {
     method: 'PUT',
     headers: {
@@ -62,25 +75,24 @@ async function syncTarget(target, latest, nday) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      message: `update ${latest.date}`,
+      message: `update ${latest ? latest.date : nday}`,
       content: Buffer.from(newContent, 'utf8').toString('base64'),
       sha: data.sha,
     }),
   });
-  return `${target.owner}/${target.repo}: 已更新 ${latest.date}`;
+  return `${target.owner}/${target.repo}: 已更新`;
 }
 
 async function main() {
   if (!GH_TOKEN) throw new Error('缺少 GH_TOKEN');
   const today = getTodayTaipei();
-  const latest = await fetchLatest539();
-
-  if (!latest || latest.date !== today) {
-    console.log(`還沒開出 ${today}，等下次排程繼續找`);
-    return;
-  }
-
+  const fetched = await fetchLatest539();
+  const latest = fetched && fetched.date === today ? fetched : null;
   const nday = await getNday();
+
+  console.log(`today=${today}, latest=${latest ? latest.date : '尚未開出'}, nday=${nday || '(空值)'}`);
+  if (!latest && !nday) return;
+
   const results = await Promise.all(TARGETS.map((t) => syncTarget(t, latest, nday)));
   console.log(results.join('\n'));
 }
